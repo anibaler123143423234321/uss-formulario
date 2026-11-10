@@ -6,6 +6,7 @@ import vercel from '@astrojs/vercel';
 
 // https://astro.build/config
 export default defineConfig({
+  base: '/formulario',
   adapter: vercel(),
   build: {
     assets: 'assets'
