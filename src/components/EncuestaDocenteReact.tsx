@@ -15,11 +15,13 @@ import {
   Star,
   RotateCcw,
   Loader2,
-  Sparkles
+  Sparkles,
+  Video
 } from 'lucide-react';
 import {
   consultarAsignacionDocente,
   submitRespuestaDocente,
+  registrarParticipacionWebinar,
   getEventoActivo,
   getEventoPorId
 } from '../lib/supabase';
@@ -66,7 +68,7 @@ const PREGUNTAS = [
 ];
 
 export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps) {
-  const [step, setStep] = useState<'identificacion' | 'seleccion_curso' | 'preguntas' | 'exito'>('identificacion');
+  const [step, setStep] = useState<'identificacion' | 'seleccion_curso' | 'preguntas' | 'exito' | 'webinar'>('identificacion');
   const [usuarioInput, setUsuarioInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -97,6 +99,10 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
     pregunta_f: 5, // Calificación global 1-5 estrellas (default 5)
   });
   const [comentarios, setComentarios] = useState('');
+
+  // Participación en el webinar: solo para quien ya evaluó a todos sus docentes
+  const [webinarRegistrado, setWebinarRegistrado] = useState(false);
+  const [registrandoWebinar, setRegistrandoWebinar] = useState(false);
 
   // Cargar evento docente inicial (por ID o el activo de tipo ENCUESTA_DOCENTE)
   useEffect(() => {
@@ -134,7 +140,12 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
       setAsignaciones(result.asignaciones);
       setEvento(result.evento);
 
-      if (result.asignaciones.length > 1) {
+      // Ya evaluó a todos sus docentes: no repite la encuesta, solo registra el webinar.
+      if (result.todosCompletados) {
+        setAsignacion(result.asignacion || result.asignaciones[0]);
+        setWebinarRegistrado(!!result.webinarRegistrado);
+        setStep('webinar');
+      } else if (result.asignaciones.length > 1) {
         setStep('seleccion_curso');
       } else {
         setAsignacion(result.asignacion || result.asignaciones[0]);
@@ -147,6 +158,64 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
       setErrorMsg(result.error || 'No se encontró asignación para este usuario.');
     }
   };
+
+  const handleRegistrarWebinar = async () => {
+    if (!asignacion || !evento || webinarRegistrado) return;
+    setErrorMsg(null);
+    setRegistrandoWebinar(true);
+    const result = await registrarParticipacionWebinar(evento.id, asignacion);
+    setRegistrandoWebinar(false);
+
+    if (result.success) {
+      setWebinarRegistrado(true);
+      if (!result.yaRegistrado) {
+        try {
+          confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
+        } catch (e) {
+          // Ignorar si confetti falla
+        }
+      }
+    } else {
+      setErrorMsg(result.error || 'No se pudo registrar tu participación en el webinar.');
+    }
+  };
+
+  const reiniciar = () => {
+    setStep('identificacion');
+    setUsuarioInput('');
+    setAsignaciones([]);
+    setAsignacion(null);
+    setWebinarRegistrado(false);
+    setErrorMsg(null);
+  };
+
+  // Botón o confirmación del webinar, igual en la pantalla propia y al terminar la encuesta
+  const bloqueWebinar = () =>
+    webinarRegistrado ? (
+      <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center justify-center gap-2">
+        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+        Tu participación en el webinar quedó registrada.
+      </div>
+    ) : (
+      <button
+        type="button"
+        onClick={handleRegistrarWebinar}
+        disabled={registrandoWebinar}
+        className="w-full px-6 py-3 rounded-xl bg-[#4c1d95] hover:bg-[#3b1277] text-white text-sm font-bold shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        {registrandoWebinar ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Registrando...</span>
+          </>
+        ) : (
+          <>
+            <Video className="w-4 h-4" />
+            <span>Registrar participación en el webinar</span>
+          </>
+        )}
+      </button>
+    );
 
   // Seleccionar un curso para evaluar
   const handleSeleccionarCurso = (item: EncuestaDocenteAsignacion) => {
@@ -304,6 +373,64 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
             </button>
           </div>
         </form>
+      )}
+
+      {/* PASO: Ya evaluó a todos sus docentes → solo registra el webinar */}
+      {step === 'webinar' && asignacion && (
+        <div className="space-y-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
+            <p className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+              <span>📋</span> Información del Estudiante
+            </p>
+
+            <div className="grid grid-cols-1 gap-2 text-xs">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-slate-800 font-medium">
+                <User className="w-4 h-4 text-slate-600 shrink-0" />
+                <span>
+                  <strong>Estudiante:</strong> {asignacion.estudiante}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-slate-800 font-medium">
+                <Calendar className="w-4 h-4 text-slate-600 shrink-0" />
+                <span>
+                  <strong>Plan de Estudio:</strong> {asignacion.plan_estudio} {asignacion.campus ? `· ${asignacion.campus}` : ''}
+                </span>
+              </div>
+
+              {asignaciones.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-center gap-2 bg-emerald-50/60 border border-emerald-200 p-2.5 rounded-xl text-slate-800 font-medium"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    <strong>{a.curso}</strong> · {a.docente} <span className="text-emerald-700 font-bold">· Evaluado</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Ya completaste la evaluación docente de {asignaciones.length === 1 ? 'tu curso' : `tus ${asignaciones.length} cursos`} en este periodo.
+              Solo falta registrar tu participación en el webinar.
+            </p>
+            {bloqueWebinar()}
+          </div>
+
+          <div className="flex justify-start pt-1">
+            <button
+              type="button"
+              onClick={reiniciar}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 cursor-pointer flex items-center gap-1.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Cambiar de usuario
+            </button>
+          </div>
+        </div>
       )}
 
       {/* PASO: Selección de Curso (cuando el alumno tiene 2 o más cursos) */}
@@ -704,8 +831,11 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
             }
 
             return (
-              <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-medium">
-                🎉 ¡Completaste satisfactoriamente la evaluación de todos tus cursos asignados ({asignaciones.length || 1})!
+              <div className="space-y-3">
+                <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-medium">
+                  🎉 ¡Completaste satisfactoriamente la evaluación de todos tus cursos asignados ({asignaciones.length || 1})!
+                </div>
+                {bloqueWebinar()}
               </div>
             );
           })()}
@@ -714,10 +844,7 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
             <button
               type="button"
               onClick={() => {
-                setStep('identificacion');
-                setUsuarioInput('');
-                setAsignaciones([]);
-                setAsignacion(null);
+                reiniciar();
                 setRespuestas({
                   pregunta_a: 0,
                   pregunta_b: 0,
