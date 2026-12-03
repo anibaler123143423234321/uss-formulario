@@ -15,17 +15,18 @@ import {
   Star,
   RotateCcw,
   Loader2,
-  Sparkles,
-  Video
+  Sparkles
 } from 'lucide-react';
 import {
   consultarAsignacionDocente,
   submitRespuestaDocente,
-  registrarParticipacionWebinar,
   getEventoActivo,
   getEventoPorId
 } from '../lib/supabase';
+import { CLAVE_USUARIO_WEBINAR } from '../lib/webinar';
 import type { EncuestaDocenteAsignacion, CapacitacionEvento } from '../lib/types';
+import { BannerFormulario } from './comun/BannerFormulario';
+import { PasoUsuario } from './comun/PasoUsuario';
 
 interface EncuestaDocenteProps {
   eventoId?: number;
@@ -68,7 +69,7 @@ const PREGUNTAS = [
 ];
 
 export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps) {
-  const [step, setStep] = useState<'identificacion' | 'seleccion_curso' | 'preguntas' | 'exito' | 'webinar'>('identificacion');
+  const [step, setStep] = useState<'identificacion' | 'seleccion_curso' | 'preguntas' | 'exito'>('identificacion');
   const [usuarioInput, setUsuarioInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -100,10 +101,6 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
   });
   const [comentarios, setComentarios] = useState('');
 
-  // Participación en el webinar: solo para quien ya evaluó a todos sus docentes
-  const [webinarRegistrado, setWebinarRegistrado] = useState(false);
-  const [registrandoWebinar, setRegistrandoWebinar] = useState(false);
-
   // Cargar evento docente inicial (por ID o el activo de tipo ENCUESTA_DOCENTE)
   useEffect(() => {
     async function loadEventoInfo() {
@@ -134,18 +131,20 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
 
     setIsLoading(true);
     const result = await consultarAsignacionDocente(clean, targetId);
+
+    // Ya evaluó a todos sus docentes: «Siguiente» lo lleva a la página del webinar
+    // (otra web, con su propio título) en lugar de repetir la encuesta.
+    if (result.success && result.todosCompletados && result.evento) {
+      irAlWebinar(clean, result.evento.id);
+      return;
+    }
     setIsLoading(false);
 
     if (result.success && result.evento && result.asignaciones && result.asignaciones.length > 0) {
       setAsignaciones(result.asignaciones);
       setEvento(result.evento);
 
-      // Ya evaluó a todos sus docentes: no repite la encuesta, solo registra el webinar.
-      if (result.todosCompletados) {
-        setAsignacion(result.asignacion || result.asignaciones[0]);
-        setWebinarRegistrado(!!result.webinarRegistrado);
-        setStep('webinar');
-      } else if (result.asignaciones.length > 1) {
+      if (result.asignaciones.length > 1) {
         setStep('seleccion_curso');
       } else {
         setAsignacion(result.asignacion || result.asignaciones[0]);
@@ -159,25 +158,18 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
     }
   };
 
-  const handleRegistrarWebinar = async () => {
-    if (!asignacion || !evento || webinarRegistrado) return;
-    setErrorMsg(null);
-    setRegistrandoWebinar(true);
-    const result = await registrarParticipacionWebinar(evento.id, asignacion);
-    setRegistrandoWebinar(false);
-
-    if (result.success) {
-      setWebinarRegistrado(true);
-      if (!result.yaRegistrado) {
-        try {
-          confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
-        } catch (e) {
-          // Ignorar si confetti falla
-        }
-      }
-    } else {
-      setErrorMsg(result.error || 'No se pudo registrar tu participación en el webinar.');
+  // Mismo nivel que /encuesta: /webinar en producción, /formulario/webinar en local.
+  // El usuario viaja en sessionStorage, no en la URL.
+  const irAlWebinar = (usuario: string, eventoId: number) => {
+    try {
+      sessionStorage.setItem(CLAVE_USUARIO_WEBINAR, usuario);
+    } catch (e) {
+      // Sin sessionStorage el estudiante escribe su usuario otra vez
     }
+    const destino = new URL(window.location.href);
+    destino.pathname = destino.pathname.replace(/encuesta\/?$/, 'webinar');
+    destino.search = `?id=${eventoId}`;
+    window.location.assign(destino.toString());
   };
 
   const reiniciar = () => {
@@ -185,37 +177,8 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
     setUsuarioInput('');
     setAsignaciones([]);
     setAsignacion(null);
-    setWebinarRegistrado(false);
     setErrorMsg(null);
   };
-
-  // Botón o confirmación del webinar, igual en la pantalla propia y al terminar la encuesta
-  const bloqueWebinar = () =>
-    webinarRegistrado ? (
-      <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center justify-center gap-2">
-        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-        Tu participación en el webinar quedó registrada.
-      </div>
-    ) : (
-      <button
-        type="button"
-        onClick={handleRegistrarWebinar}
-        disabled={registrandoWebinar}
-        className="w-full px-6 py-3 rounded-xl bg-[#4c1d95] hover:bg-[#3b1277] text-white text-sm font-bold shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {registrandoWebinar ? (
-          <>
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Registrando...</span>
-          </>
-        ) : (
-          <>
-            <Video className="w-4 h-4" />
-            <span>Registrar participación en el webinar</span>
-          </>
-        )}
-      </button>
-    );
 
   // Seleccionar un curso para evaluar
   const handleSeleccionarCurso = (item: EncuestaDocenteAsignacion) => {
@@ -303,18 +266,11 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
 
   return (
     <div className="w-full max-w-[640px] mx-auto space-y-3.5 my-2">
-      {/* TARJETA 1: Banner Morado USS - Idéntico a Google Forms */}
-      <div className="bg-[#4c1d95] text-white rounded-2xl p-6 sm:p-7 text-center shadow-sm space-y-1">
-        <h1 className="text-xl sm:text-2xl font-black uppercase tracking-tight leading-snug">
-          ENCUESTA DE SATISFACCIÓN DOCENTE
-        </h1>
-        <p className="text-sm font-semibold tracking-wide text-purple-100 uppercase">
-          {evento?.periodo || '2026 JUNIO'}
-        </p>
-        <p className="text-xs text-purple-200/90 font-normal pt-0.5">
-          Tu participación es anónima y confidencial.
-        </p>
-      </div>
+      <BannerFormulario
+        titulo="ENCUESTA DE SATISFACCIÓN DOCENTE"
+        subtitulo={evento?.periodo || '2026 JUNIO'}
+        nota="Tu participación es anónima y confidencial."
+      />
 
       {errorMsg && (
         <div
@@ -328,109 +284,7 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
 
       {/* PASO 1: Identificación por Correo / Usuario */}
       {step === 'identificacion' && (
-        <form onSubmit={handleConsultar} className="space-y-4">
-          <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-3">
-            <label className="block text-xs font-bold text-slate-800">
-              Correo institucional <span className="text-rose-600 font-bold">*</span>
-            </label>
-
-            <div className="flex rounded-xl border border-slate-300 bg-white overflow-hidden focus-within:border-[#4c1d95] focus-within:ring-2 focus-within:ring-purple-100 transition-all">
-              <input
-                type="text"
-                required
-                value={usuarioInput}
-                onChange={(e) => setUsuarioInput(e.target.value.replace(/\s+/g, ''))}
-                placeholder="tuusuario"
-                className="flex-1 px-3.5 py-2.5 text-xs font-mono font-medium text-slate-900 outline-none"
-              />
-              <span className="px-3.5 py-2.5 bg-slate-50 text-slate-500 text-xs font-mono font-bold border-l border-slate-200 select-none flex items-center">
-                @uss.edu.pe
-              </span>
-            </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Ingresa tu nombre de usuario institucional sin el @uss.edu.pe.
-            </p>
-          </div>
-
-          <div className="flex justify-end pt-1">
-            <button
-              type="submit"
-              disabled={isLoading || !usuarioInput.trim()}
-              className="px-6 py-2.5 rounded-lg bg-[#4c1d95] hover:bg-[#3b1277] text-white text-xs font-bold shadow-sm transition-all flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Verificando nómina...</span>
-                </>
-              ) : (
-                <>
-                  <span>Siguiente</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* PASO: Ya evaluó a todos sus docentes → solo registra el webinar */}
-      {step === 'webinar' && asignacion && (
-        <div className="space-y-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-            <p className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-              <span>📋</span> Información del Estudiante
-            </p>
-
-            <div className="grid grid-cols-1 gap-2 text-xs">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-slate-800 font-medium">
-                <User className="w-4 h-4 text-slate-600 shrink-0" />
-                <span>
-                  <strong>Estudiante:</strong> {asignacion.estudiante}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-slate-800 font-medium">
-                <Calendar className="w-4 h-4 text-slate-600 shrink-0" />
-                <span>
-                  <strong>Plan de Estudio:</strong> {asignacion.plan_estudio} {asignacion.campus ? `· ${asignacion.campus}` : ''}
-                </span>
-              </div>
-
-              {asignaciones.map((a) => (
-                <div
-                  key={a.id}
-                  className="flex items-center gap-2 bg-emerald-50/60 border border-emerald-200 p-2.5 rounded-xl text-slate-800 font-medium"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>
-                    <strong>{a.curso}</strong> · {a.docente} <span className="text-emerald-700 font-bold">· Evaluado</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Ya completaste la evaluación docente de {asignaciones.length === 1 ? 'tu curso' : `tus ${asignaciones.length} cursos`} en este periodo.
-              Solo falta registrar tu participación en el webinar.
-            </p>
-            {bloqueWebinar()}
-          </div>
-
-          <div className="flex justify-start pt-1">
-            <button
-              type="button"
-              onClick={reiniciar}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 cursor-pointer flex items-center gap-1.5"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Cambiar de usuario
-            </button>
-          </div>
-        </div>
+        <PasoUsuario value={usuarioInput} onChange={setUsuarioInput} onSubmit={handleConsultar} isLoading={isLoading} />
       )}
 
       {/* PASO: Selección de Curso (cuando el alumno tiene 2 o más cursos) */}
@@ -831,11 +685,8 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
             }
 
             return (
-              <div className="space-y-3">
-                <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-medium">
-                  🎉 ¡Completaste satisfactoriamente la evaluación de todos tus cursos asignados ({asignaciones.length || 1})!
-                </div>
-                {bloqueWebinar()}
+              <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-medium">
+                🎉 ¡Completaste satisfactoriamente la evaluación de todos tus cursos asignados ({asignaciones.length || 1})!
               </div>
             );
           })()}

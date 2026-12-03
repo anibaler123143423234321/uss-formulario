@@ -1,0 +1,13 @@
+---
+// Registro de participación en el webinar. Llega aquí quien ya evaluó a sus
+// docentes en /encuesta (con «Siguiente») o quien abre el enlace /webinar?id=.
+import FormularioPublico from '../layouts/FormularioPublico.astro';
+import RegistroWebinarReact from '../components/webinar/RegistroWebinarReact';
+---
+
+<FormularioPublico
+  title="Registro de participación en el webinar | Universidad Señor de Sipán"
+  description="Registra tu participación en el webinar del Centro de Informática USS con tu usuario institucional."
+>
+  <RegistroWebinarReact client:load />
+</FormularioPublico>

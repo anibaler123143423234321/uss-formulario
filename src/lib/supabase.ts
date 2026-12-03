@@ -424,16 +424,18 @@ export async function fetchAllResponses(): Promise<{ records: CapacitacionRespon
   return { records: [], fromSupabase: false };
 }
 
-export async function consultarAsignacionDocente(
+/**
+ * Evento de encuesta docente (el indicado o el activo) y las filas de su nómina que
+ * coinciden con la credencial. La comparten la encuesta y el registro del webinar:
+ * cada una redacta su propio mensaje cuando no hay evento o no hay filas.
+ */
+export async function buscarEnNomina(
   credencial: string,
   eventoId?: number
 ): Promise<{
   success: boolean;
+  evento?: CapacitacionEvento | null;
   asignaciones?: EncuestaDocenteAsignacion[];
-  asignacion?: EncuestaDocenteAsignacion;
-  evento?: CapacitacionEvento;
-  todosCompletados?: boolean;
-  webinarRegistrado?: boolean;
   error?: string;
 }> {
   const supabase = getSupabaseClient();
@@ -442,15 +444,16 @@ export async function consultarAsignacionDocente(
   }
 
   const rawInput = credencial.trim();
-  const inputLower = rawInput.toLowerCase();
-  const prefix = inputLower.replace(/@.*$/, '');
+  const prefix = rawInput.toLowerCase().replace(/@.*$/, '');
 
   try {
-    let targetEventoId = eventoId;
-    let targetEvento: any = null;
+    let evento: CapacitacionEvento | null = null;
 
-    if (!targetEventoId) {
-      const { data: evData } = await supabase
+    if (eventoId) {
+      const { data } = await supabase.from('capacitaciones_eventos').select('*').eq('id', eventoId).maybeSingle();
+      evento = data as CapacitacionEvento | null;
+    } else {
+      const { data } = await supabase
         .from('capacitaciones_eventos')
         .select('*')
         .eq('activo', true)
@@ -458,23 +461,11 @@ export async function consultarAsignacionDocente(
         .order('id', { ascending: false })
         .limit(1)
         .maybeSingle();
-
-      if (evData) {
-        targetEventoId = evData.id;
-        targetEvento = evData;
-      }
-    } else {
-      const { data: evData } = await supabase
-        .from('capacitaciones_eventos')
-        .select('*')
-        .eq('id', targetEventoId)
-        .maybeSingle();
-      targetEvento = evData;
+      evento = data as CapacitacionEvento | null;
     }
 
-    if (!targetEventoId) {
-      return { success: false, error: 'No hay ningún evento activo de encuesta docente.' };
-    }
+    const idBuscado = eventoId ?? evento?.id;
+    if (!idBuscado) return { success: true, evento: null, asignaciones: [] };
 
     // Búsqueda flexible: usuario exacto, usuario por prefijo, correo exacto o prefijo antes del @
     const filter = [
@@ -487,81 +478,56 @@ export async function consultarAsignacionDocente(
     const { data: asignaciones, error } = await supabase
       .from('tbl_encuesta_docente_asignaciones')
       .select('*')
-      .eq('evento_id', targetEventoId)
+      .eq('evento_id', idBuscado)
       .or(filter)
       .order('completado', { ascending: true })
       .order('id', { ascending: true });
 
-    if (error || !asignaciones || asignaciones.length === 0) {
-      return {
-        success: false,
-        error: `No se encontró asignación docente para "${credencial}". Verifique su usuario, código o correo institucional.`
-      };
-    }
-
-    const pendientes = asignaciones.filter((a: any) => !a.completado);
-
-    // Quien ya evaluó a todos sus docentes no se queda en la portada: pasa a
-    // registrar su participación en el webinar, sin repetir la encuesta.
-    if (pendientes.length === 0) {
-      const { data: registro } = await supabase
-        .from('tbl_webinar_participaciones')
-        .select('id')
-        .eq('evento_id', targetEventoId)
-        .eq('correo', asignaciones[0].correo)
-        .maybeSingle();
-
-      return {
-        success: true,
-        todosCompletados: true,
-        webinarRegistrado: !!registro,
-        asignaciones: asignaciones as EncuestaDocenteAsignacion[],
-        asignacion: asignaciones[0] as EncuestaDocenteAsignacion,
-        evento: targetEvento as CapacitacionEvento
-      };
-    }
-
-    return {
-      success: true,
-      asignaciones: asignaciones as EncuestaDocenteAsignacion[],
-      asignacion: pendientes[0] as EncuestaDocenteAsignacion,
-      evento: targetEvento as CapacitacionEvento
-    };
+    if (error) return { success: false, error: error.message };
+    return { success: true, evento, asignaciones: (asignaciones ?? []) as EncuestaDocenteAsignacion[] };
   } catch (err: any) {
-    console.error('Error al consultar asignación docente:', err);
+    console.error('Error al buscar en la nómina:', err);
     return { success: false, error: err.message || String(err) };
   }
 }
 
-export async function registrarParticipacionWebinar(
-  eventoId: number,
-  asignacion: EncuestaDocenteAsignacion
-): Promise<{ success: boolean; yaRegistrado?: boolean; error?: string }> {
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    return { success: false, error: 'No se pudo conectar a la base de datos.' };
+export async function consultarAsignacionDocente(
+  credencial: string,
+  eventoId?: number
+): Promise<{
+  success: boolean;
+  asignaciones?: EncuestaDocenteAsignacion[];
+  asignacion?: EncuestaDocenteAsignacion;
+  evento?: CapacitacionEvento;
+  todosCompletados?: boolean;
+  error?: string;
+}> {
+  const busqueda = await buscarEnNomina(credencial, eventoId);
+  if (!busqueda.success) return { success: false, error: busqueda.error };
+
+  if (!eventoId && !busqueda.evento) {
+    return { success: false, error: 'No hay ningún evento activo de encuesta docente.' };
   }
 
-  try {
-    const { error } = await supabase.from('tbl_webinar_participaciones').insert({
-      evento_id: eventoId,
-      correo: asignacion.correo,
-      usuario: asignacion.usuario,
-      estudiante: asignacion.estudiante,
-      plan_estudio: asignacion.plan_estudio,
-      campus: asignacion.campus ?? null,
-    });
-
-    if (error) {
-      // Índice único (evento, correo): ya estaba registrado, no es un fallo.
-      if (error.code === '23505') return { success: true, yaRegistrado: true };
-      return { success: false, error: error.message };
-    }
-    return { success: true };
-  } catch (err: any) {
-    console.error('Error registrando participación en el webinar:', err);
-    return { success: false, error: err.message || String(err) };
+  const asignaciones = busqueda.asignaciones ?? [];
+  if (asignaciones.length === 0) {
+    return {
+      success: false,
+      error: `No se encontró asignación docente para "${credencial}". Verifique su usuario, código o correo institucional.`
+    };
   }
+
+  const pendientes = asignaciones.filter((a) => !a.completado);
+
+  // Ya evaluó a todos sus docentes: la pantalla lo lleva al registro del webinar
+  // en lugar de repetir la encuesta.
+  return {
+    success: true,
+    todosCompletados: pendientes.length === 0,
+    asignaciones,
+    asignacion: pendientes[0] ?? asignaciones[0],
+    evento: busqueda.evento ?? undefined
+  };
 }
 
 export async function submitRespuestaDocente(

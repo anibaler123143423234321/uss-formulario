@@ -1,0 +1,42 @@
+---
+// Marco de los formularios públicos (encuesta docente, webinar): logo arriba,
+// fondo morado tenue y pie tipo Google Forms. Cada página pone su contenido en el slot.
+import Layout from './Layout.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<Layout title={title} description={description}>
+  <header class="w-full bg-white border-b border-slate-200/80 py-3 shadow-2xs">
+    <div class="max-w-2xl mx-auto px-4 flex items-center justify-center">
+      <img
+        src="/Logo_CInf_USS_Negro.png"
+        alt="USS Centro de Informática"
+        class="h-10 sm:h-12 w-auto object-contain"
+      />
+    </div>
+  </header>
+
+  <main class="flex-1 w-full bg-[#ede7f6] py-6 sm:py-8 px-3.5 sm:px-4 min-h-[calc(100vh-75px)] flex flex-col justify-between">
+    <div class="w-full flex-1 flex flex-col justify-center">
+      <slot />
+    </div>
+
+    <footer class="max-w-[640px] mx-auto w-full text-center py-6 space-y-1.5 select-none">
+      <p class="text-[11px] text-slate-500 leading-tight">
+        Nunca envíes contraseñas a través de Formularios de Google.
+      </p>
+      <p class="text-[11px] text-slate-500 leading-tight">
+        Este formulario se creó en el Centro de Informática de la Universidad Señor de Sipán.
+      </p>
+      <p class="text-[12px] font-bold text-slate-600 pt-2 tracking-wide">
+        Google Formularios
+      </p>
+    </footer>
+  </main>
+</Layout>
