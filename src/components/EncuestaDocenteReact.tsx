@@ -23,7 +23,6 @@ import {
   getEventoActivo,
   getEventoPorId
 } from '../lib/supabase';
-import { CLAVE_USUARIO_WEBINAR } from '../lib/webinar';
 import type { EncuestaDocenteAsignacion, CapacitacionEvento } from '../lib/types';
 import { BannerFormulario } from './comun/BannerFormulario';
 import { PasoUsuario } from './comun/PasoUsuario';
@@ -132,19 +131,13 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
     setIsLoading(true);
     const result = await consultarAsignacionDocente(clean, targetId);
 
-    // Ya evaluó a todos sus docentes: «Siguiente» lo lleva a la página del webinar
-    // (otra web, con su propio título) en lugar de repetir la encuesta.
-    if (result.success && result.todosCompletados && result.evento) {
-      irAlWebinar(clean, result.evento.id);
-      return;
-    }
     setIsLoading(false);
 
     if (result.success && result.evento && result.asignaciones && result.asignaciones.length > 0) {
       setAsignaciones(result.asignaciones);
       setEvento(result.evento);
 
-      if (result.asignaciones.length > 1) {
+      if (result.todosCompletados || result.asignaciones.length > 1) {
         setStep('seleccion_curso');
       } else {
         setAsignacion(result.asignacion || result.asignaciones[0]);
@@ -156,20 +149,6 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
     } else {
       setErrorMsg(result.error || 'No se encontró asignación para este usuario.');
     }
-  };
-
-  // Mismo nivel que /encuesta: /webinar en producción, /formulario/webinar en local.
-  // El usuario viaja en sessionStorage, no en la URL.
-  const irAlWebinar = (usuario: string, eventoId: number) => {
-    try {
-      sessionStorage.setItem(CLAVE_USUARIO_WEBINAR, usuario);
-    } catch (e) {
-      // Sin sessionStorage el estudiante escribe su usuario otra vez
-    }
-    const destino = new URL(window.location.href);
-    destino.pathname = destino.pathname.replace(/encuesta\/?$/, 'webinar');
-    destino.search = `?id=${eventoId}`;
-    window.location.assign(destino.toString());
   };
 
   const reiniciar = () => {
@@ -301,7 +280,7 @@ export default function EncuestaDocenteReact({ eventoId }: EncuestaDocenteProps)
               Selecciona el curso que deseas evaluar
             </h2>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Tienes <strong>{asignaciones.length} cursos</strong> asignados en este periodo. Debes evaluar a cada docente de forma individual.
+              Tienes <strong>{asignaciones.length === 1 ? '1 curso' : `${asignaciones.length} cursos`}</strong> asignados en este periodo. Debes evaluar a cada docente de forma individual.
             </p>
           </div>
 
