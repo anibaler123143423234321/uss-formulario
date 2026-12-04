@@ -113,6 +113,8 @@ export async function getEventoActivo(
   fecha_evento?: string;
   tipo_evento?: 'CAPACITACION' | 'ENCUESTA_DOCENTE';
   periodo?: string;
+  webinar_activo?: boolean;
+  webinar_hasta?: string | null;
 } | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
@@ -141,7 +143,9 @@ export async function getEventoActivo(
         expositor: data.expositor,
         fecha_evento: data.fecha_evento,
         tipo_evento: data.tipo_evento || 'CAPACITACION',
-        periodo: data.periodo || '2026-JUNIO'
+        periodo: data.periodo || '2026-JUNIO',
+        webinar_activo: data.webinar_activo ?? true,
+        webinar_hasta: data.webinar_hasta ?? null
       };
     }
   } catch (e) {
@@ -160,6 +164,8 @@ export async function getEventoPorId(
   fecha_evento?: string;
   tipo_evento?: 'CAPACITACION' | 'ENCUESTA_DOCENTE';
   periodo?: string;
+  webinar_activo?: boolean;
+  webinar_hasta?: string | null;
 } | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
@@ -178,7 +184,9 @@ export async function getEventoPorId(
         expositor: data.expositor,
         fecha_evento: data.fecha_evento,
         tipo_evento: data.tipo_evento || 'CAPACITACION',
-        periodo: data.periodo || '2026-JUNIO'
+        periodo: data.periodo || '2026-JUNIO',
+        webinar_activo: data.webinar_activo ?? true,
+        webinar_hasta: data.webinar_hasta ?? null
       };
     }
   } catch (e) {

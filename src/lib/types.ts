@@ -11,6 +11,8 @@ export interface CapacitacionEvento {
   activo: boolean;
   tipo_evento?: TipoEvento;
   periodo?: string;
+  webinar_activo?: boolean;
+  webinar_hasta?: string | null;
 }
 
 export interface EncuestaDocenteAsignacion {

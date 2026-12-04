@@ -1,4 +1,4 @@
-import { buscarEnNomina, getSupabaseClient } from './supabase';
+import { buscarEnNomina, getEventoPorId, getSupabaseClient } from './supabase';
 import type { CapacitacionEvento, EncuestaDocenteAsignacion } from './types';
 
 /*
@@ -19,13 +19,36 @@ export interface EstudianteWebinar {
   fechaRegistro?: string;
 }
 
+export function estadoWebinar(evento?: CapacitacionEvento | null): {
+  abierto: boolean;
+  motivo?: string;
+} {
+  if (!evento) return { abierto: false, motivo: 'No hay un webinar activo en este momento.' };
+  if (evento.webinar_activo === false) {
+    return { abierto: false, motivo: 'El registro de asistencia para este webinar está cerrado.' };
+  }
+  if (evento.webinar_hasta) {
+    const limite = new Date(evento.webinar_hasta).getTime();
+    if (!Number.isNaN(limite) && Date.now() > limite) {
+      return {
+        abierto: false,
+        motivo: 'El plazo para registrar tu asistencia en este webinar ya finalizó.',
+      };
+    }
+  }
+  return { abierto: true };
+}
+
 export async function consultarEstudianteWebinar(
   credencial: string,
   eventoId?: number
 ): Promise<{ success: true; datos: EstudianteWebinar } | { success: false; error: string }> {
   const busqueda = await buscarEnNomina(credencial, eventoId);
   if (!busqueda.success) return { success: false, error: busqueda.error || 'No se pudo consultar la nómina.' };
-  if (!busqueda.evento) return { success: false, error: 'No hay un webinar activo en este momento.' };
+  const estado = estadoWebinar(busqueda.evento);
+  if (!estado.abierto || !busqueda.evento) {
+    return { success: false, error: estado.motivo || 'No hay un webinar activo en este momento.' };
+  }
 
   const estudiante = busqueda.asignaciones?.[0];
   if (!estudiante) {
@@ -68,6 +91,12 @@ export async function registrarParticipacionWebinar(
   }
 
   try {
+    const eventoActual = await getEventoPorId(eventoId);
+    const estado = estadoWebinar(eventoActual as CapacitacionEvento | null);
+    if (!estado.abierto) {
+      return { success: false, error: estado.motivo || 'El registro de asistencia para este webinar está cerrado.' };
+    }
+
     const correoNormalizado = estudiante.correo.trim().toLowerCase();
     const { data: existentes } = await supabase
       .from('tbl_webinar_participaciones')

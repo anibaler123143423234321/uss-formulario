@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { AlertCircle, ArrowLeft, Calendar, CheckCircle2, Loader2, User, Video } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Calendar, CheckCircle2, Loader2, Lock, User, Video } from 'lucide-react';
 import { getEventoActivo, getEventoPorId } from '../../lib/supabase';
 import {
   CLAVE_USUARIO_WEBINAR,
   consultarEstudianteWebinar,
+  estadoWebinar,
   registrarParticipacionWebinar,
   type EstudianteWebinar,
 } from '../../lib/webinar';
@@ -21,6 +22,7 @@ const leerIdDeLaUrl = (): number | undefined => {
 export default function RegistroWebinarReact() {
   const [eventoId] = useState<number | undefined>(leerIdDeLaUrl);
   const [evento, setEvento] = useState<CapacitacionEvento | null>(null);
+  const [cargandoEvento, setCargandoEvento] = useState(true);
   const [step, setStep] = useState<'identificacion' | 'registro'>('identificacion');
   const [usuarioInput, setUsuarioInput] = useState('');
   const [datos, setDatos] = useState<EstudianteWebinar | null>(null);
@@ -33,8 +35,10 @@ export default function RegistroWebinarReact() {
   // Periodo del banner antes de que el estudiante escriba su usuario
   useEffect(() => {
     (async () => {
+      setCargandoEvento(true);
       const ev = eventoId ? await getEventoPorId(eventoId) : await getEventoActivo('ENCUESTA_DOCENTE');
       if (ev) setEvento(ev as CapacitacionEvento);
+      setCargandoEvento(false);
     })();
   }, [eventoId]);
 
@@ -114,6 +118,7 @@ export default function RegistroWebinarReact() {
   };
 
   const estudiante = datos?.estudiante;
+  const estado = cargandoEvento ? { abierto: true } : estadoWebinar(evento);
 
   return (
     <div className="w-full max-w-[640px] mx-auto space-y-3.5 my-2">
@@ -123,19 +128,31 @@ export default function RegistroWebinarReact() {
         nota="Registra tu asistencia con tu usuario institucional."
       />
 
-      {errorMsg && (
-        <div
-          role="alert"
-          className="p-4 bg-white border border-rose-200 text-rose-700 text-xs rounded-2xl flex items-start gap-2.5 font-medium shadow-xs animate-in fade-in"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
-          <span className="leading-relaxed">{errorMsg}</span>
+      {!estado.abierto ? (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200/80 shadow-xs text-center space-y-3 animate-in fade-in">
+          <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-black text-slate-900">Registro cerrado</h3>
+          <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+            {estado.motivo || 'El registro de asistencia para este webinar no está disponible.'}
+          </p>
         </div>
-      )}
+      ) : (
+        <>
+          {errorMsg && (
+            <div
+              role="alert"
+              className="p-4 bg-white border border-rose-200 text-rose-700 text-xs rounded-2xl flex items-start gap-2.5 font-medium shadow-xs animate-in fade-in"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+              <span className="leading-relaxed">{errorMsg}</span>
+            </div>
+          )}
 
-      {step === 'identificacion' && (
-        <PasoUsuario value={usuarioInput} onChange={setUsuarioInput} onSubmit={handleSiguiente} isLoading={isLoading} />
-      )}
+          {step === 'identificacion' && (
+            <PasoUsuario value={usuarioInput} onChange={setUsuarioInput} onSubmit={handleSiguiente} isLoading={isLoading} />
+          )}
 
       {step === 'registro' && estudiante && datos && (
         <div className="space-y-4 animate-in fade-in">
@@ -218,6 +235,8 @@ export default function RegistroWebinarReact() {
             </button>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );
