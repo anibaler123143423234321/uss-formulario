@@ -16,6 +16,7 @@ export interface EstudianteWebinar {
   /** Primera fila de su nómina: nombre, correo, plan y campus. */
   estudiante: EncuestaDocenteAsignacion;
   registrado: boolean;
+  fechaRegistro?: string;
 }
 
 export async function consultarEstudianteWebinar(
@@ -34,17 +35,27 @@ export async function consultarEstudianteWebinar(
     };
   }
 
+  const correoNormalizado = estudiante.correo.trim().toLowerCase();
   const supabase = getSupabaseClient();
-  const { data: registro } = supabase
+  const { data: registros } = supabase
     ? await supabase
         .from('tbl_webinar_participaciones')
-        .select('id')
+        .select('id, created_at')
         .eq('evento_id', busqueda.evento.id)
-        .eq('correo', estudiante.correo)
-        .maybeSingle()
+        .ilike('correo', correoNormalizado)
+        .limit(1)
     : { data: null };
 
-  return { success: true, datos: { evento: busqueda.evento, estudiante, registrado: !!registro } };
+  const registro = registros?.[0];
+  return {
+    success: true,
+    datos: {
+      evento: busqueda.evento,
+      estudiante,
+      registrado: !!registro,
+      fechaRegistro: registro?.created_at,
+    },
+  };
 }
 
 export async function registrarParticipacionWebinar(
@@ -57,9 +68,21 @@ export async function registrarParticipacionWebinar(
   }
 
   try {
+    const correoNormalizado = estudiante.correo.trim().toLowerCase();
+    const { data: existentes } = await supabase
+      .from('tbl_webinar_participaciones')
+      .select('id')
+      .eq('evento_id', eventoId)
+      .ilike('correo', correoNormalizado)
+      .limit(1);
+
+    if (existentes && existentes.length > 0) {
+      return { success: true, yaRegistrado: true };
+    }
+
     const { error } = await supabase.from('tbl_webinar_participaciones').insert({
       evento_id: eventoId,
-      correo: estudiante.correo,
+      correo: correoNormalizado,
       usuario: estudiante.usuario,
       estudiante: estudiante.estudiante,
       plan_estudio: estudiante.plan_estudio,

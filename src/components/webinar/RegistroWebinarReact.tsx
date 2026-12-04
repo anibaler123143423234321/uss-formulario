@@ -26,6 +26,7 @@ export default function RegistroWebinarReact() {
   const [datos, setDatos] = useState<EstudianteWebinar | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [registrando, setRegistrando] = useState(false);
+  const [recienRegistrado, setRecienRegistrado] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const yaLeyoSesion = useRef(false);
 
@@ -49,6 +50,7 @@ export default function RegistroWebinarReact() {
     }
     setDatos(result.datos);
     setEvento(result.datos.evento);
+    setRecienRegistrado(false);
     setStep('registro');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -93,6 +95,7 @@ export default function RegistroWebinarReact() {
       return;
     }
     setDatos({ ...datos, registrado: true });
+    setRecienRegistrado(!result.yaRegistrado);
     if (!result.yaRegistrado) {
       try {
         confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
@@ -106,6 +109,7 @@ export default function RegistroWebinarReact() {
     setStep('identificacion');
     setUsuarioInput('');
     setDatos(null);
+    setRecienRegistrado(false);
     setErrorMsg(null);
   };
 
@@ -159,9 +163,27 @@ export default function RegistroWebinarReact() {
 
           <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs">
             {datos.registrado ? (
-              <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center justify-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                Tu participación en el webinar quedó registrada.
+              <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-xs font-bold flex flex-col items-center justify-center gap-1 text-center">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    {recienRegistrado
+                      ? 'Tu participación en el webinar quedó registrada.'
+                      : 'Ya tienes registrada tu participación en este webinar.'}
+                  </span>
+                </div>
+                {datos.fechaRegistro && !recienRegistrado && (
+                  <span className="text-[11px] font-medium text-emerald-700/90">
+                    Registrado el{' '}
+                    {new Date(datos.fechaRegistro).toLocaleString('es-PE', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                )}
               </div>
             ) : (
               <button
